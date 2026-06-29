@@ -1,0 +1,19 @@
+- name: Install docker.io on Ubuntu
+  hosts: jenkins
+  become: true
+
+  tasks:
+    - name: Update apt cache and install docker.io
+      apt:
+        name: docker.io
+        state: present
+        update_cache: true
+
+    - name: Verify Docker installation
+      command: docker --version
+      register: docker_version
+      changed_when: false
+
+    - name: Print Docker version
+      debug:
+        msg: "Installed: {{ docker_version.stdout }}"

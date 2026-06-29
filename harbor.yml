@@ -1,0 +1,95 @@
+---
+- name: Install Harbor Registry with HTTP
+  hosts: harbor
+  become: true
+  vars:
+    harbor_version: "v2.12.0"
+    harbor_install_dir: "/opt"
+    harbor_hostname: "3.108.63.72"
+    harbor_admin_password: "admin"
+
+  tasks:
+    - name: Update apt package cache (Ubuntu/Debian)
+      apt:
+        update_cache: yes
+      when: ansible_os_family == "Debian"
+
+    - name: Install required system prerequisites
+      package:
+        name:
+          - curl
+          - tar
+          - gzip
+        state: present
+
+    - name: Install Docker and Docker Compose plugin
+      package:
+        name:
+          - docker.io
+          - docker-compose-v2
+        state: present
+
+    - name: Ensure Docker service is started and enabled
+      service:
+        name: docker
+        state: started
+        enabled: yes
+
+    - name: Configure Docker daemon for insecure registry (HTTP)
+      copy:
+        dest: /etc/docker/daemon.json
+        content: |
+          {
+            "insecure-registries": ["{{ harbor_hostname }}"]
+          }
+        mode: '0644'
+      register: docker_daemon_config
+
+    - name: Restart Docker daemon if configuration changed
+      service:
+        name: docker
+        state: restarted
+      when: docker_daemon_config.changed
+
+    - name: Download Harbor offline installer package
+      get_url:
+        url: "https://github.com/goharbor/harbor/releases/download/v2.14.4/harbor-offline-installer-v2.14.4.tgz"
+        dest: "/tmp/harbor-offline-installer-v2.14.4.tgz"
+        timeout: 60
+
+    - name: Extract Harbor offline installer
+      unarchive:
+        src: "/tmp/harbor-offline-installer-v2.14.4.tgz"
+        dest: "{{ harbor_install_dir }}"
+        remote_src: yes
+        creates: "{{ harbor_install_dir }}/harbor"
+
+    - name: Copy harbor.yml.tmpl to harbor.yml
+      copy:
+        src: "{{ harbor_install_dir }}/harbor/harbor.yml.tmpl"
+        dest: "{{ harbor_install_dir }}/harbor/harbor.yml"
+        remote_src: yes
+        force: no
+
+    - name: Configure harbor.yml parameters (Disable HTTPS and Set Hostname)
+      ansible.builtin.replace:
+        path: "{{ harbor_install_dir }}/harbor/harbor.yml"
+        regexp: "{{ item.regexp }}"
+        replace: "{{ item.replace }}"
+      loop:
+        # Set the target hostname or IP address
+        - { regexp: '^hostname: .*', replace: 'hostname: {{ harbor_hostname }}' }
+        # Comment out the entire HTTPS block
+        - { regexp: '^https:', replace: '#https:' }
+        - { regexp: '^  port: 443', replace: '#  port: 443' }
+        - { regexp: '^  certificate: .*', replace: '#  certificate: /your/certificate/path' }
+        - { regexp: '^  private_key: .*', replace: '#  private_key: /your/private/key/path' }
+        # Set the initial admin UI password
+        - { regexp: '^harbor_admin_password: .*', replace: 'harbor_admin_password: {{ harbor_admin_password }}' }
+
+    - name: Run Harbor installation script
+      command: "./install.sh"
+      args:
+        chdir: "{{ harbor_install_dir }}/harbor"
+        creates: "{{ harbor_install_dir }}/harbor/docker-compose.yml"
+

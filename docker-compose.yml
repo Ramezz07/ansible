@@ -1,0 +1,21 @@
+---
+- name: Install Docker Compose on Ubuntu
+  hosts: jenkins
+  become: true
+
+  tasks:
+    - name: Install Docker Compose plugin
+      apt:
+        name: docker-compose-v2
+        state: present
+        update_cache: true
+
+    - name: Verify Docker Compose installation
+      command: docker compose version
+      register: compose_version
+      changed_when: false
+
+    - name: Print Compose version
+      debug:
+        msg: "Installed: {{ compose_version.stdout }}"
+
